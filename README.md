@@ -16,3 +16,17 @@ Pełna specyfikacja: [SPEC.md](SPEC.md).
 4. **Dodatki:** tryb wielu produktów, rejestr sprzedaży z licznikami progów, eksporty.
 
 > Ceny pochodzą z wyszukiwarki i mogą być nieaktualne. Zasady VAT i rejestracji skonsultuj z księgowym.
+
+## Uruchomienie (Etap 1)
+
+```bash
+npm install
+npm run dev      # serwer deweloperski
+npm test         # testy kalkulatora (Vitest)
+npm run build    # wersja produkcyjna w dist/
+```
+
+- Kalkulator: `src/calc/calculator.ts` (czyste funkcje, bez React i AI), testy w `src/calc/calculator.test.ts` – w tym przypadki A, B, C ze specyfikacji.
+- Reguły profilu i tabela kombinacji: `src/domain/rules.ts`.
+- Publikacja: `.github/workflows/deploy.yml` – po każdym pushu na `main` testy, build i wdrożenie na GitHub Pages
+  (w ustawieniach repo: **Settings → Pages → Source: GitHub Actions**).
