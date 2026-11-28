@@ -1,11 +1,20 @@
 import type { IncomeTaxForm, VatStatus } from '../calc/calculator';
 import { KNOWLEDGE_DATE } from '../domain/defaults';
 import { defaultIncomeTaxRate, marketAvailability } from '../domain/rules';
-import { MARKETS, type BusinessForm, type SellerProfile } from '../domain/types';
+import { MARKETS, type AiSettings, type BusinessForm, type SellerProfile } from '../domain/types';
+import { MODELS } from '../ai/config';
+import { useState } from 'react';
 import { zl } from '../format';
-import { Card, Field, Note, Num, Select, Toggle } from './ui';
+import { Card, Field, Note, Num, NumInput, Select, Toggle } from './ui';
 
-export function ProfileView(props: { profile: SellerProfile; onChange: (p: SellerProfile) => void; onDone?: () => void }) {
+export function ProfileView(props: {
+  profile: SellerProfile;
+  onChange: (p: SellerProfile) => void;
+  ai: AiSettings;
+  onAi: (a: AiSettings) => void;
+  onClearCache: () => number;
+  onDone?: () => void;
+}) {
   const p = props.profile;
   const set = <K extends keyof SellerProfile>(k: K, v: SellerProfile[K]) => props.onChange({ ...p, [k]: v });
 
@@ -22,9 +31,7 @@ export function ProfileView(props: { profile: SellerProfile; onChange: (p: Selle
 
   return (
     <div className="stack">
-      <Card title="Klucz Gemini API">
-        <Note>Wyszukiwanie z AI pojawi się w Etapie 2. Teraz aplikacja działa w trybie ręcznym – nie potrzebujesz klucza.</Note>
-      </Card>
+      <AiCard ai={props.ai} onChange={props.onAi} onClearCache={props.onClearCache} />
 
       <Card title="Działalność i VAT">
         <div className="grid">
@@ -143,5 +150,71 @@ export function ProfileView(props: { profile: SellerProfile; onChange: (p: Selle
         </div>
       )}
     </div>
+  );
+}
+
+function AiCard(props: { ai: AiSettings; onChange: (a: AiSettings) => void; onClearCache: () => number }) {
+  const a = props.ai;
+  const set = <K extends keyof AiSettings>(k: K, v: AiSettings[K]) => props.onChange({ ...a, [k]: v });
+  const [show, setShow] = useState(false);
+  const [cleared, setCleared] = useState<number | null>(null);
+  return (
+    <Card title="Gemini API (wyszukiwanie z AI)">
+      <Field
+        label="Klucz Gemini API"
+        hint="Zapisany tylko w tej przeglądarce (localStorage), nigdy w kodzie ani w eksporcie. Bez klucza aplikacja działa w trybie ręcznym."
+      >
+        <div className="row">
+          <input
+            type={show ? 'text' : 'password'}
+            value={a.apiKey}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="AIza…"
+            onChange={(e) => set('apiKey', e.target.value.trim())}
+          />
+          <button className="small ghost" type="button" onClick={() => setShow(!show)}>
+            {show ? 'Ukryj' : 'Pokaż'}
+          </button>
+        </div>
+      </Field>
+      <Note>Zalecane: ogranicz klucz w Google Cloud do Gemini API i ustaw limit budżetu.</Note>
+      <div className="grid">
+        <Field label="Miesięczny limit wywołań AI" hint="Po osiągnięciu aplikacja pyta przed każdym kolejnym wywołaniem. Puste = bez limitu.">
+          <NumInput value={a.monthlyLimit} onChange={(v) => set('monthlyLimit', v && v > 0 ? Math.round(v) : null)} placeholder="bez limitu" />
+        </Field>
+        <Field label="Tolerancja zgodności ceny na stronie" hint="URL Context: cena na stronie może się różnić o tyle od podanej przez AI.">
+          <Num value={a.priceTolerancePct} onChange={(v) => set('priceTolerancePct', v)} suffix="%" min={0} />
+        </Field>
+      </div>
+      <Toggle
+        checked={a.urlCheck}
+        onChange={(v) => set('urlCheck', v)}
+        label="Potwierdzaj ceny najlepszych kandydatów, otwierając stronę (URL Context) – dodatkowe wywołania AI"
+      />
+      <h3>Cache wyników wyszukiwania</h3>
+      <Toggle checked={a.cacheEnabled} onChange={(v) => set('cacheEnabled', v)} label="Zapisuj wyniki wyszukiwania w tej przeglądarce (per EAN i źródło)" />
+      <Note tone="warn">
+        Domyślnie wyłączone. Archiwalna wersja warunków Gemini API (XI 2025) zabraniała przechowywania („cache”) wyników z Grounding with Google
+        Search; nie udało się potwierdzić, czy obecna wersja to dopuszcza. Włącz dopiero po sprawdzeniu aktualnych warunków (Gemini API Additional
+        Terms of Service).
+      </Note>
+      {a.cacheEnabled && (
+        <div className="grid">
+          <Field label="Ważność cache">
+            <Num value={a.cacheHours} onChange={(v) => set('cacheHours', Math.max(1, v))} suffix="h" min={1} />
+          </Field>
+        </div>
+      )}
+      <div className="row wrap">
+        <button className="small ghost" type="button" onClick={() => setCleared(props.onClearCache())}>
+          Wyczyść zapisane wyniki
+        </button>
+        {cleared !== null && <span className="hint">Usunięto wpisów: {cleared}</span>}
+      </div>
+      <p className="hint">
+        Modele: {MODELS.strong} (wyszukiwanie, identyfikacja, URL Context), {MODELS.fast} (kurs, naprawa JSON) – zmiana w pliku src/ai/config.ts.
+      </p>
+    </Card>
   );
 }

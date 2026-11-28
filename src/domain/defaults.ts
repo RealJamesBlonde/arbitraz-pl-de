@@ -1,4 +1,5 @@
-import type { CalcSettings, ProductForm, PurchaseOffer, SaleOffer, SellerProfile, Market } from './types';
+import { DEFAULT_CACHE_HOURS, DEFAULT_PRICE_TOLERANCE_PCT } from '../ai/config';
+import type { AiSettings, CalcSettings, ProductForm, PurchaseOffer, SaleOffer, SellerProfile, Market } from './types';
 
 /** Data, na którą opisano wymogi platform i domyślne prowizje. */
 export const KNOWLEDGE_DATE = '27.11.2026';
@@ -102,3 +103,17 @@ export function emptySale(market: Market): SaleOffer {
     rejected: false,
   };
 }
+
+
+/**
+ * Cache domyślnie WYŁĄCZONY: archiwalna wersja warunków Gemini API (XI 2025) zabraniała cache'owania Grounded Results,
+ * a aktualnej treści nie udało się potwierdzić – użytkownik włącza świadomie po sprawdzeniu warunków.
+ */
+export const defaultAi: AiSettings = {
+  apiKey: '',
+  monthlyLimit: null,
+  cacheEnabled: false,
+  cacheHours: DEFAULT_CACHE_HOURS,
+  priceTolerancePct: DEFAULT_PRICE_TOLERANCE_PCT,
+  urlCheck: true,
+};
