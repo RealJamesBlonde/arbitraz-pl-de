@@ -28,6 +28,7 @@ const common: CalcInput = {
   nonEu: null,
   vatStatus: 'exempt',
   marginScheme: false,
+  marginEligiblePurchase: false,
   shippingToCustomer: 25,
   returnRatePct: 5,
   returnCost: 30,
@@ -61,6 +62,7 @@ const caseC: CalcInput = {
   ...common,
   vatStatus: 'pl',
   marginScheme: true,
+  marginEligiblePurchase: true, // towar używany od osoby prywatnej, bez faktury
   incomeTaxForm: 'ryczalt',
   incomeTaxRatePct: 3,
   unitPrice: 150,
@@ -183,8 +185,16 @@ describe('statusy VAT', () => {
   });
 
   it('procedura marży ignorowana przy statusie zwolnionym', () => {
-    const r = calculate({ ...caseA, marginScheme: true });
+    const r = calculate({ ...caseA, marginScheme: true, marginEligiblePurchase: true });
     expect(r.vatOut).toBe(0);
+    expect(r.marginSchemeApplied).toBe(false);
+  });
+
+  it('procedura marży włączona w profilu, ale oferta niekwalifikująca się (nowy z fakturą) → zwykły VAT', () => {
+    const r = calculate({ ...caseC, marginEligiblePurchase: false, hasVatInvoice: true });
+    expect(r.marginSchemeApplied).toBe(false);
+    expect(r.vatOut).toBeCloseTo((65 * 4.25 * 23) / 123, 10);
+    expect(r.vatIn).toBeCloseTo((150 * 23) / 123, 10);
   });
 
   it('procedura marży: VAT naliczony 0 nawet z fakturą', () => {

@@ -115,6 +115,7 @@ export default function App() {
             {step === 'oferty' && (
               <OffersStep
                 product={effectiveProduct}
+                marginSchemeOn={profile.marginScheme && profile.vatStatus !== 'exempt'}
                 purchases={purchases}
                 sales={sales}
                 onPurchases={setPurchases}

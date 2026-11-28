@@ -58,7 +58,11 @@ export function ProfileView(props: { profile: SellerProfile; onChange: (p: Selle
           onChange={(v) => set('marginScheme', v)}
           label="Stosuję procedurę marży dla towarów używanych"
         />
-        {p.vatStatus === 'exempt' && <p className="hint">Procedura marży dostępna tylko przy czynnym VAT lub OSS.</p>}
+        <p className="hint">
+          {p.vatStatus === 'exempt'
+            ? 'Procedura marży dostępna tylko przy czynnym VAT lub OSS.'
+            : 'Dotyczy tylko ofert „używany” bez faktury VAT (osoba prywatna, OLX albo faktura = nie). Pozostałe oferty liczone ze zwykłym VAT.'}
+        </p>
         <Note>Zasady VAT przy sprzedaży do innych krajów UE skonsultuj z księgowym.</Note>
         {p.vatStatus !== 'oss' && (
           <Field

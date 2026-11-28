@@ -69,6 +69,16 @@ export function productFlags(product: ProductForm, p: SellerProfile): ProductFla
   return flags;
 }
 
+/**
+ * Oferta kwalifikuje się do procedury marży: stan „używany” i brak faktury VAT
+ * (sprzedawca – osoba prywatna, źródło OLX albo faktura VAT = „nie”).
+ * „Brak danych” o fakturze u sprzedawcy, który nie jest osobą prywatną, NIE kwalifikuje się.
+ */
+export function isMarginEligible(o: Pick<PurchaseOffer, 'condition' | 'sellerType' | 'source' | 'vatInvoice'>): boolean {
+  const noInvoice = o.sellerType === 'prywatna' || o.source === 'olx' || o.vatInvoice === 'nie';
+  return o.condition === 'uzywany' && noInvoice;
+}
+
 export function isNonEuSource(source: string): boolean {
   return SOURCES.find((s) => s.id === source)?.nonEu === true;
 }
@@ -110,6 +120,7 @@ export function buildCalcInput(args: {
       : null,
     vatStatus: profile.vatStatus,
     marginScheme: profile.marginScheme,
+    marginEligiblePurchase: isMarginEligible(purchase),
     shippingToCustomer: settings.shippingToCustomer,
     returnRatePct: settings.returnRatePct,
     returnCost: settings.returnCost,

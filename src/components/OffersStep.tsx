@@ -1,5 +1,5 @@
 import { emptyPurchase, emptySale } from '../domain/defaults';
-import { isNonEuSource } from '../domain/rules';
+import { isMarginEligible, isNonEuSource } from '../domain/rules';
 import { MARKETS, SOURCES, type ProductForm, type PurchaseOffer, type SaleOffer, type TriState } from '../domain/types';
 import { Card, Field, Note, Num, NumInput, Select, Toggle } from './ui';
 
@@ -11,6 +11,7 @@ const triOptions: { value: TriState; label: string }[] = [
 
 export function OffersStep(props: {
   product: ProductForm;
+  marginSchemeOn: boolean;
   purchases: PurchaseOffer[];
   sales: SaleOffer[];
   onPurchases: (p: PurchaseOffer[]) => void;
@@ -120,6 +121,9 @@ export function OffersStep(props: {
               )}
               <div className="offer-foot">
                 <span className="badge">wpisana ręcznie</span>
+                {props.marginSchemeOn && (
+                  <span className="badge">{isMarginEligible(o) ? 'procedura marży' : 'zwykły VAT (nie używany bez faktury)'}</span>
+                )}
                 {o.link && (
                   <a href={o.link} target="_blank" rel="noreferrer noopener">
                     otwórz link ↗

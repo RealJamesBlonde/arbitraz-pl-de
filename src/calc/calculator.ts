@@ -40,7 +40,13 @@ export interface CalcInput {
   nonEu?: NonEuPurchase | null;
   // VAT
   vatStatus: VatStatus;
+  /** Profil: „stosuję procedurę marży dla towarów używanych”. */
   marginScheme: boolean;
+  /**
+   * Oferta zakupu kwalifikuje się do procedury marży: towar używany kupiony bez faktury VAT
+   * (od osoby prywatnej, z OLX albo z faktura = nie). Dla pozostałych ofert VAT liczony normalnie.
+   */
+  marginEligiblePurchase: boolean;
   // Wysyłka i zwroty
   shippingToCustomer: number;
   returnRatePct: number;
@@ -63,6 +69,8 @@ export interface BreakdownLine {
 }
 
 export interface CalcResult {
+  /** Czy dla tej oferty zastosowano procedurę marży. */
+  marginSchemeApplied: boolean;
   revenueEur: number;
   commissionEur: number;
   payout: number;
@@ -93,9 +101,12 @@ export const DUTY_PER_POSITION_EUR = 3;
 export const DUTY_VALID_FROM = new Date('2026-07-01T00:00:00');
 export const DUTY_VALID_TO = new Date('2028-07-01T00:00:00');
 
-/** Czy procedura marży ma zastosowanie (tylko przy czynnym VAT lub OSS). */
-export function usesMarginScheme(vatStatus: VatStatus, marginScheme: boolean): boolean {
-  return marginScheme && vatStatus !== 'exempt';
+/**
+ * Czy procedura marży ma zastosowanie: włączona w profilu, tylko przy czynnym VAT lub OSS
+ * i tylko dla oferty zakupu, która się kwalifikuje (towar używany bez faktury VAT).
+ */
+export function usesMarginScheme(vatStatus: VatStatus, marginScheme: boolean, marginEligiblePurchase: boolean): boolean {
+  return marginScheme && marginEligiblePurchase && vatStatus !== 'exempt';
 }
 
 /** Rabat w PLN za całe zamówienie. */
@@ -123,7 +134,7 @@ export function calculate(input: CalcInput): CalcResult {
   const notes: string[] = [];
   const K = input.exchangeRate;
   const qty = Math.max(1, input.quantity);
-  const margin = usesMarginScheme(input.vatStatus, input.marginScheme);
+  const margin = usesMarginScheme(input.vatStatus, input.marginScheme, input.marginEligiblePurchase);
   const vatPayer = input.vatStatus === 'pl' || input.vatStatus === 'oss';
 
   // 1–3. Przychód, prowizja, wypłata
@@ -211,7 +222,7 @@ export function calculate(input: CalcInput): CalcResult {
     { label: `Przychód brutto (${plNum(revenueEur)} € × ${plNum(K, 4)})`, value: revenuePln, kind: 'info' },
     { label: `Prowizja platformy (${plNum(commissionEur)} €)`, value: commissionEur * K, kind: 'info' },
     { label: `Wypłata z platformy (po prowizji i spreadzie ${input.spreadPct}%)`, value: payout, kind: 'plus' },
-    { label: 'VAT należny', value: vatOut, kind: 'minus' },
+    { label: margin ? 'VAT należny (procedura marży, 23/123 od marży)' : 'VAT należny', value: vatOut, kind: 'minus' },
     { label: 'Koszt zakupu brutto (z dostawą, po rabacie)', value: purchaseGross, kind: 'info' },
     { label: 'VAT naliczony (odliczony od zakupu)', value: vatIn, kind: 'info' },
     { label: 'Koszt zakupu netto', value: purchaseNet, kind: 'minus' },
@@ -238,6 +249,7 @@ export function calculate(input: CalcInput): CalcResult {
   );
 
   return {
+    marginSchemeApplied: margin,
     revenueEur,
     commissionEur,
     payout,

@@ -79,7 +79,12 @@ export function ResultsStep(props: {
           Uproszczenia tej wersji: VAT od kosztów usług (wysyłka, prowizje) nie jest odliczany; kwoty usług wpisujemy tak, jak faktycznie je
           płacimy. Podatek dochodowy orientacyjnie, bez ZUS, kwoty wolnej i ulg.
         </Note>
-        {profile.marginScheme && profile.vatStatus !== 'exempt' && <Note>Warunki stosowania procedury marży skonsultuj z księgowym.</Note>}
+        {profile.marginScheme && profile.vatStatus !== 'exempt' && (
+          <Note>
+            Procedurę marży stosuję tylko do ofert „używany” bez faktury VAT (osoba prywatna, OLX albo faktura = nie). Pozostałe oferty mają
+            zwykły VAT wg profilu. Warunki stosowania procedury marży skonsultuj z księgowym.
+          </Note>
+        )}
       </Card>
 
       <Card title="Wymogi i ryzyka (wg profilu i cech produktu)">
@@ -106,13 +111,17 @@ function ComboRow(props: { c: Combination; settings: CalcSettings; open: boolean
   const { c, settings } = props;
   const r = c.withoutDiscount;
   const color = marginColor(r.marginPct, settings);
+  const s = c.suggestion;
+  const rowClass = `combo ${color}` + (c.unverified ? ' unverified' : '');
   return (
-    <tr className={`combo ${color}` + (c.unverified ? ' unverified' : '')} onClick={props.onToggle}>
+    <>
+    <tr className={rowClass + (s?.cannotCompete ? ' has-msg' : '')} onClick={props.onToggle}>
       <td>
         {c.unverified && <span title="Cena niezweryfikowana">⚠️ </span>}
         {sourceLabel(c.purchase.source)}
         {c.purchase.seller && <div className="sub">{c.purchase.seller}</div>}
         <div className="sub">{zl(c.purchase.unitPrice)}</div>
+        {r.marginSchemeApplied && <div className="sub">procedura marży</div>}
       </td>
       <td>{marketLabel(c.sale.market)}</td>
       <td className="num">
@@ -140,6 +149,18 @@ function ComboRow(props: { c: Combination; settings: CalcSettings; open: boolean
       </td>
       <td>{props.open ? '▲' : '▼'}</td>
     </tr>
+    {s?.cannotCompete && (
+      <tr className={rowClass + ' msg-row'} onClick={props.onToggle}>
+        <td colSpan={11}>
+          <span className="row-msg">
+            {s.minMarginTotalEur === null
+              ? `Nie da się konkurować ceną – minimalnej marży ${settings.minMarginPct}% nie da się osiągnąć przy tych kosztach, konkurencja ${eur(c.sale.competitorPriceEur)}`
+              : `Nie da się konkurować ceną – potrzebna cena ${eur(s.minMarginTotalEur)}, konkurencja ${eur(c.sale.competitorPriceEur)}`}
+          </span>
+        </td>
+      </tr>
+    )}
+    </>
   );
 }
 
@@ -154,11 +175,6 @@ function ComboDetails({ c }: { c: Combination }) {
             <span className="danger-text">minimalnej marży nie da się osiągnąć przy tych kosztach.</span>
           ) : (
             <span>{eur(s.proposedTotalEur)} (z wysyłką)</span>
-          )}
-          {s.cannotCompete && s.minMarginTotalEur !== null && (
-            <Note tone="danger">
-              Nie da się konkurować ceną – potrzebna cena {eur(s.minMarginTotalEur)}, konkurencja {eur(c.sale.competitorPriceEur)}.
-            </Note>
           )}
         </div>
       )}
