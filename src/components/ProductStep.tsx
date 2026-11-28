@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { KNOWLEDGE_DATE } from '../domain/defaults';
 import { marketAvailability, productFlags } from '../domain/rules';
 import { MARKETS, SOURCES, type Market, type ProductForm, type SellerProfile } from '../domain/types';
@@ -8,6 +9,11 @@ export function ProductStep(props: {
   profile: SellerProfile;
   onChange: (p: ProductForm) => void;
   onManual: () => void;
+  /** Etap 2: identyfikacja i wyszukiwanie przez Gemini. */
+  onSearchAi?: () => void;
+  hasApiKey?: boolean;
+  busy?: boolean;
+  aiError?: ReactNode;
 }) {
   const p = props.product;
   const set = <K extends keyof ProductForm>(k: K, v: ProductForm[K]) => props.onChange({ ...p, [k]: v });
@@ -134,13 +140,20 @@ export function ProductStep(props: {
       </Card>
 
       <div className="actions">
-        <button className="ghost" disabled title="Wyszukiwanie z AI pojawi się w Etapie 2">
-          Szukaj z AI (Etap 2)
-        </button>
-        <button className="primary" disabled={!canGo} onClick={props.onManual}>
+        <button className="ghost" disabled={!canGo || props.busy} onClick={props.onManual}>
           Wpiszę ceny ręcznie →
         </button>
+        <button
+          className="primary"
+          disabled={!canGo || props.busy || !props.onSearchAi}
+          onClick={props.onSearchAi}
+          title={props.hasApiKey ? undefined : 'Wpisz klucz Gemini API w profilu sprzedawcy'}
+        >
+          Szukaj z AI →
+        </button>
       </div>
+      {props.aiError}
+      {canGo && !props.hasApiKey && <p className="hint right">Wyszukiwanie z AI wymaga klucza Gemini API (Profil sprzedawcy).</p>}
       {!canGo && <p className="hint right">Podaj nazwę, EAN lub link do oferty.</p>}
     </div>
   );

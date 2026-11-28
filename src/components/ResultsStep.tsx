@@ -1,8 +1,8 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { dutyWarning, type CalcResult } from '../calc/calculator';
 import { defaultFees, KNOWLEDGE_DATE } from '../domain/defaults';
 import { ageLabel, buildCombinations, isNonEuSource, marginColor, productFlags, type Combination } from '../domain/rules';
-import { MARKETS, SOURCES, type CalcSettings, type ProductForm, type PurchaseOffer, type SaleOffer, type SellerProfile } from '../domain/types';
+import { CONFIDENCE_LABEL, MARKETS, SOURCES, type CalcSettings, type ProductForm, type PurchaseOffer, type SaleOffer, type SellerProfile } from '../domain/types';
 import { eur, pct, zl } from '../format';
 import { Card, Field, Note, Num, Toggle } from './ui';
 
@@ -18,6 +18,11 @@ export function ResultsStep(props: {
   sales: SaleOffer[];
   onSettings: (s: CalcSettings) => void;
   onBack: () => void;
+  /** Etap 2: pobranie kursu przez Gemini z wyszukiwarką. */
+  onFetchRate?: () => void;
+  rateBusy?: boolean;
+  /** Błąd / sugestie wyszukiwania dla kursu. */
+  rateExtra?: ReactNode;
 }) {
   const { product, profile, settings } = props;
   const combos = useMemo(
@@ -31,7 +36,14 @@ export function ResultsStep(props: {
 
   return (
     <div className="stack">
-      <SettingsPanel settings={settings} onChange={props.onSettings} electronics={product.hasElectronics} />
+      <SettingsPanel
+        settings={settings}
+        onChange={props.onSettings}
+        electronics={product.hasElectronics}
+        onFetchRate={props.onFetchRate}
+        rateBusy={props.rateBusy}
+        rateExtra={props.rateExtra}
+      />
 
       <Card title="Wyniki: kup tu → sprzedaj tam">
         {combos.length === 0 && <Note tone="warn">Brak kombinacji do policzenia – uzupełnij ceny w kroku „Oferty”.</Note>}
@@ -117,7 +129,7 @@ function ComboRow(props: { c: Combination; settings: CalcSettings; open: boolean
     <>
     <tr className={rowClass + (s?.cannotCompete ? ' has-msg' : '')} onClick={props.onToggle}>
       <td>
-        {c.unverified && <span title="Cena niezweryfikowana">⚠️ </span>}
+        {c.unverified && <span title="Cena niezweryfikowana – sprawdź link">⚠️ </span>}
         {sourceLabel(c.purchase.source)}
         {c.purchase.seller && <div className="sub">{c.purchase.seller}</div>}
         <div className="sub">{zl(c.purchase.unitPrice)}</div>
@@ -144,8 +156,12 @@ function ComboRow(props: { c: Combination; settings: CalcSettings; open: boolean
         {c.sale.demandNote && <div className="sub">{c.sale.demandNote}</div>}
       </td>
       <td>
-        {ageLabel(c.oldestEntry)}
-        <div className="sub">wpisana ręcznie</div>
+        {c.purchase.fromCache || c.sale.fromCache ? `z cache, ${ageLabel(c.oldestEntry)}` : ageLabel(c.oldestEntry)}
+        <div className="sub">
+          zakup: {CONFIDENCE_LABEL[c.purchase.confidence]}
+          <br />
+          sprzedaż: {CONFIDENCE_LABEL[c.sale.confidence]}
+        </div>
       </td>
       <td>{props.open ? '▲' : '▼'}</td>
     </tr>
@@ -237,7 +253,14 @@ function Breakdown({ title, r }: { title: string; r: CalcResult }) {
   );
 }
 
-function SettingsPanel(props: { settings: CalcSettings; onChange: (s: CalcSettings) => void; electronics: boolean }) {
+function SettingsPanel(props: {
+  settings: CalcSettings;
+  onChange: (s: CalcSettings) => void;
+  electronics: boolean;
+  onFetchRate?: () => void;
+  rateBusy?: boolean;
+  rateExtra?: ReactNode;
+}) {
   const s = props.settings;
   const set = <K extends keyof CalcSettings>(k: K, v: CalcSettings[K]) => props.onChange({ ...s, [k]: v });
   return (
@@ -248,8 +271,34 @@ function SettingsPanel(props: { settings: CalcSettings; onChange: (s: CalcSettin
           {s.returnRatePct}% · min. marża {s.minMarginPct}% (rozwiń, żeby zmienić)
         </summary>
         <div className="grid">
-          <Field label="Kurs EUR/PLN" hint="Pobieranie kursu przez AI – Etap 2.">
-            <Num value={s.exchangeRate} onChange={(v) => props.onChange({ ...s, exchangeRate: v, exchangeRateDate: new Date().toISOString() })} suffix="zł" min={0} />
+          <Field
+            label="Kurs EUR/PLN"
+            hint={
+              s.exchangeRateSource
+                ? `Źródło: ${s.exchangeRateSource}${s.exchangeRateDate ? `, kurs z ${s.exchangeRateDate}` : ''}`
+                : s.exchangeRateDate
+                  ? `Wpisany ręcznie ${new Date(s.exchangeRateDate).toLocaleDateString('pl-PL')}`
+                  : 'Wpisz ręcznie lub pobierz przez AI.'
+            }
+          >
+            <div className="row">
+              <Num
+                value={s.exchangeRate}
+                onChange={(v) => props.onChange({ ...s, exchangeRate: v, exchangeRateDate: new Date().toISOString(), exchangeRateSource: '', exchangeRateUrl: '' })}
+                suffix="zł"
+                min={0}
+              />
+              {props.onFetchRate && (
+                <button className="small" type="button" disabled={props.rateBusy} onClick={props.onFetchRate}>
+                  Pobierz aktualny
+                </button>
+              )}
+            </div>
+            {s.exchangeRateUrl && (
+              <a className="hint" href={s.exchangeRateUrl} target="_blank" rel="noreferrer noopener">
+                źródło kursu ↗
+              </a>
+            )}
           </Field>
           <Field label="Spread przy przewalutowaniu wypłat">
             <Num value={s.spreadPct} onChange={(v) => set('spreadPct', v)} suffix="%" min={0} />
@@ -266,6 +315,7 @@ function SettingsPanel(props: { settings: CalcSettings; onChange: (s: CalcSettin
           </Field>
         </div>
 
+        {props.rateExtra}
         <h3>Prowizje platform</h3>
         <p className="hint">Wartości domyślne przybliżone – sprawdź aktualny cennik. Amazon: tylko wysyłka własna (FBM).</p>
         <div className="grid">

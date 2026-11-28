@@ -49,6 +49,9 @@ export interface MarketFees {
 export interface CalcSettings {
   exchangeRate: number;
   exchangeRateDate: string;
+  /** Źródło kursu pobranego przez AI (puste = wpisany ręcznie). */
+  exchangeRateSource?: string;
+  exchangeRateUrl?: string;
   spreadPct: number;
   eurAccount: boolean;
   shippingToCustomer: number;
@@ -96,8 +99,18 @@ export interface PurchaseOffer {
   dutyIncluded: boolean;
   importDocOnMe: boolean;
   confidence: Confidence;
+  /** Data i godzina wyszukiwania lub ręcznego wpisu. */
   enteredAt: string;
   rejected: boolean;
+  // --- Etap 2 (AI) – pola opcjonalne, żeby dane z Etapu 1 dalej działały ---
+  /** Wynik pochodzi z cache. */
+  fromCache?: boolean;
+  /** Uzasadnienie poziomu pewności (np. „domena nie występuje w źródłach”). */
+  verifyNote?: string;
+  /** Komunikat z URL Context, np. „nie udało się otworzyć strony – sprawdź link ręcznie”. */
+  urlCheckNote?: string;
+  /** Oferta zaproponowana przez AI. */
+  fromAi?: boolean;
 }
 
 export interface SaleOffer {
@@ -115,4 +128,75 @@ export interface SaleOffer {
   confidence: Confidence;
   enteredAt: string;
   rejected: boolean;
+  // --- Etap 2 (AI) ---
+  seller?: string;
+  geizhalsEur?: number | null;
+  /** Amazon.de: cena Buy Box (EUR), jeśli widoczna. */
+  buyBoxEur?: number | null;
+  /** Amazon.de: czy oferta konkurencji ma Prime/FBA. */
+  competitorPrime?: TriState;
+  /** Amazon.de: deklarowany czas dostawy konkurencji. */
+  deliveryTime?: string;
+  fromCache?: boolean;
+  verifyNote?: string;
+  urlCheckNote?: string;
+  fromAi?: boolean;
+}
+
+export const CONFIDENCE_LABEL: Record<Confidence, string> = {
+  strona: 'odczytana ze strony',
+  snippet: 'ze snippetu wyszukiwarki',
+  niezweryfikowana: 'niezweryfikowana',
+  reczna: 'wpisana ręcznie',
+};
+
+export interface GpsrData {
+  manufacturerName: string;
+  manufacturerAddress: string;
+  manufacturerContact: string;
+  euResponsibleName: string;
+  euResponsibleAddress: string;
+  euResponsibleContact: string;
+}
+
+export interface SourceLink {
+  uri: string;
+  title: string;
+  domain: string | null;
+}
+
+/** Wynik kroku 2 (identyfikacja produktu) – do potwierdzenia lub poprawy przez użytkownika. */
+export interface ProductIdentity {
+  model: string;
+  ean: string;
+  manufacturer: string;
+  namePl: string;
+  nameDe: string;
+  category: string;
+  variants: string[];
+  /** Różnice PL vs DE, które mogą uniemożliwić sprzedaż (klawiatura, instrukcja, wtyczka…). */
+  plDeDifferences: string[];
+  hasElectronics: boolean | null;
+  hasBatteries: boolean | null;
+  grundpreisRequired: boolean | null;
+  grundpreisUnit: string;
+  gpsr: GpsrData;
+  notes: string;
+  sources: SourceLink[];
+  /** HTML Search Suggestions (searchEntryPoint.renderedContent) – wymagane przez Google przy wynikach. */
+  searchEntryPoint?: string;
+  identifiedAt: string;
+  confirmed: boolean;
+}
+
+/** Ustawienia AI (klucz tylko w localStorage tej przeglądarki). */
+export interface AiSettings {
+  apiKey: string;
+  /** Miesięczny limit wywołań; null = bez limitu. Po osiągnięciu aplikacja pyta przed każdym wywołaniem. */
+  monthlyLimit: number | null;
+  cacheEnabled: boolean;
+  cacheHours: number;
+  priceTolerancePct: number;
+  /** Potwierdzanie cen najlepszych kandydatów przez URL Context. */
+  urlCheck: boolean;
 }

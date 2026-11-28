@@ -1,6 +1,9 @@
 import { emptyPurchase, emptySale } from '../domain/defaults';
 import { isMarginEligible, isNonEuSource } from '../domain/rules';
-import { MARKETS, SOURCES, type ProductForm, type PurchaseOffer, type SaleOffer, type TriState } from '../domain/types';
+import { MARKETS, SOURCES, type Market, type ProductForm, type PurchaseOffer, type SaleOffer, type TriState } from '../domain/types';
+import { ageLabel } from '../domain/rules';
+import type { TaskMeta } from '../ai/searchFlow';
+import { AiErrorBox, ConfidenceBadge, SearchSuggestions, SourcesList } from './AiBits';
 import { Card, Field, Note, Num, NumInput, Select, Toggle } from './ui';
 
 const triOptions: { value: TriState; label: string }[] = [
@@ -18,15 +21,27 @@ export function OffersStep(props: {
   onSales: (s: SaleOffer[]) => void;
   onBack: () => void;
   onNext: () => void;
+  /** Wyniki wyszukiwania AI (źródła, sugestie Google, błędy) – Etap 2. */
+  meta?: TaskMeta[];
+  onRetryTask?: (taskId: string) => void;
+  onProfile?: () => void;
+  busy?: boolean;
 }) {
   const { product } = props;
   const sources = SOURCES.filter((s) => product.sources.includes(s.id));
   const markets = MARKETS.filter((m) => product.markets.includes(m.id));
 
+  // Zmiana ceny lub linku = cena wpisana ręcznie (człowiek zatwierdza/poprawia). Inne pola nie zmieniają poziomu pewności.
   const updP = (id: string, patch: Partial<PurchaseOffer>) =>
-    props.onPurchases(props.purchases.map((o) => (o.id === id ? { ...o, ...patch, enteredAt: new Date().toISOString(), confidence: 'reczna' } : o)));
+    props.onPurchases(props.purchases.map((o) => (o.id === id ? withManual(o, patch, ['unitPrice', 'deliveryToMe', 'link']) : o)));
   const updS = (id: string, patch: Partial<SaleOffer>) =>
-    props.onSales(props.sales.map((o) => (o.id === id ? { ...o, ...patch, enteredAt: new Date().toISOString(), confidence: 'reczna' } : o)));
+    props.onSales(props.sales.map((o) => (o.id === id ? withManual(o, patch, ['competitorPriceEur', 'link']) : o)));
+
+  const addManualFor = (taskId: string) => {
+    const [kind, target] = taskId.split(':');
+    if (kind === 'buy') props.onPurchases([...props.purchases, emptyPurchase(target)]);
+    else props.onSales([...props.sales, emptySale(target as Market)]);
+  };
 
   const validPurchases = props.purchases.filter((o) => !o.rejected && o.unitPrice && o.unitPrice > 0).length;
   const validSales = props.sales.filter((o) => !o.rejected && product.markets.includes(o.market) && ((o.competitorPriceEur ?? 0) > 0 || (o.myPriceEur ?? 0) > 0)).length;
@@ -119,8 +134,9 @@ export function OffersStep(props: {
               {(o.sellerType === 'prywatna' || o.source === 'olx') && o.vatInvoice === 'tak' && (
                 <p className="hint warn-text">Zakup od osoby prywatnej / z OLX – VAT naliczony nie jest odliczany.</p>
               )}
+              <OfferNotes o={o} />
               <div className="offer-foot">
-                <span className="badge">wpisana ręcznie</span>
+                <ConfidenceBadge confidence={o.confidence} fromCache={o.fromCache} enteredAt={o.fromAi ? o.enteredAt : undefined} title={o.verifyNote} />
                 {props.marginSchemeOn && (
                   <span className="badge">{isMarginEligible(o) ? 'procedura marży' : 'zwykły VAT (nie używany bez faktury)'}</span>
                 )}
@@ -192,11 +208,20 @@ export function OffersStep(props: {
                   <input value={o.link} type="url" onChange={(e) => updS(o.id, { link: e.target.value })} placeholder="https://…" />
                 </Field>
               </div>
+              {o.market === 'amazon' && o.fromAi && (
+                <p className="hint">
+                  Buy Box: {o.buyBoxEur ? `${o.buyBoxEur.toFixed(2).replace('.', ',')} €` : 'brak danych'} · konkurencja Prime/FBA:{' '}
+                  {o.competitorPrime === 'tak' ? 'tak' : o.competitorPrime === 'nie' ? 'nie' : 'brak danych'} · czas dostawy: {o.deliveryTime || 'brak danych'}
+                  {o.seller ? ` · sprzedawca: ${o.seller}` : ''}
+                </p>
+              )}
+              {o.fromAi && o.geizhalsEur ? <p className="hint">geizhals.de: {o.geizhalsEur.toFixed(2).replace('.', ',')} €</p> : null}
               {o.market === 'amazon' && (
                 <p className="hint">Najniższa cena na Amazonie to nie zawsze cena Buy Box. Wysyłka z PL (2–4 dni) przegrywa zwykle z ofertami Prime.</p>
               )}
+              <OfferNotes o={o} />
               <div className="offer-foot">
-                <span className="badge">wpisana ręcznie</span>
+                <ConfidenceBadge confidence={o.confidence} fromCache={o.fromCache} enteredAt={o.fromAi ? o.enteredAt : undefined} title={o.verifyNote} />
                 {o.link && (
                   <a href={o.link} target="_blank" rel="noreferrer noopener">
                     otwórz link ↗
@@ -214,6 +239,41 @@ export function OffersStep(props: {
           ))}
       </Card>
 
+      {props.meta && props.meta.length > 0 && (
+        <Card title="Wyszukiwanie AI – źródła">
+          {props.meta.map((m) => (
+            <div key={m.taskId} className="task-meta">
+              <div className="row wrap">
+                <strong>{m.label}</strong>
+                <span className="hint">
+                  {m.searchedAt ? new Date(m.searchedAt).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : ''}
+                  {m.fromCache ? ` · z cache (${ageLabel(m.searchedAt!)})` : ''} · ofert: {m.offersFound}
+                </span>
+              </div>
+              {m.error && (
+                <AiErrorBox
+                  kind={m.error.kind}
+                  message={m.error.message}
+                  onRetry={props.onRetryTask && !props.busy ? () => props.onRetryTask!(m.taskId) : undefined}
+                  onManual={() => addManualFor(m.taskId)}
+                  onProfile={props.onProfile}
+                />
+              )}
+              {m.sources.length > 0 && (
+                <details>
+                  <summary className="hint">Źródła ({m.sources.length})</summary>
+                  <SourcesList sources={m.sources} />
+                </details>
+              )}
+              <SearchSuggestions html={m.searchEntryPoint} />
+            </div>
+          ))}
+          <p className="hint">
+            Ceny „niezweryfikowane” są szare i domyślnie na końcu tabeli wyników. Model nie wymyśla cen – gdy nic nie znalazł, wpisz cenę ręcznie.
+          </p>
+        </Card>
+      )}
+
       <div className="actions">
         <button className="ghost" onClick={props.onBack}>
           ← Produkt
@@ -224,6 +284,37 @@ export function OffersStep(props: {
       </div>
       {(validPurchases === 0 || validSales === 0) && (
         <p className="hint right">Wpisz co najmniej jedną cenę zakupu i jedną cenę sprzedaży.</p>
+      )}
+    </div>
+  );
+}
+
+function withManual<T extends { confidence: string; enteredAt: string; urlCheckNote?: string; fromCache?: boolean }>(o: T, patch: Partial<T>, priceKeys: (keyof T)[]): T {
+  const touchesPrice = priceKeys.some((k) => k in patch && patch[k] !== o[k]);
+  if (!touchesPrice) return { ...o, ...patch };
+  return { ...o, ...patch, confidence: 'reczna', enteredAt: new Date().toISOString(), urlCheckNote: undefined, fromCache: false };
+}
+
+function OfferNotes({ o }: { o: { verifyNote?: string; urlCheckNote?: string; link: string; confidence: string } }) {
+  if (!o.verifyNote && !o.urlCheckNote) return null;
+  const failed = !!o.urlCheckNote && o.confidence !== 'strona';
+  return (
+    <div className="offer-notes">
+      {o.verifyNote && o.confidence !== 'reczna' && <p className="hint">Weryfikacja: {o.verifyNote}</p>}
+      {o.urlCheckNote && (
+        <p className={'hint' + (failed ? ' warn-text' : '')}>
+          {failed ? '⚠️ ' : '✓ '}
+          {o.urlCheckNote}
+          {failed && o.link && (
+            <>
+              {' '}
+              <a className="button-link" href={o.link} target="_blank" rel="noreferrer noopener">
+                Otwórz link ↗
+              </a>{' '}
+              i wpisz cenę w polu powyżej.
+            </>
+          )}
+        </p>
       )}
     </div>
   );

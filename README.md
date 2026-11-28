@@ -30,3 +30,16 @@ npm run build    # wersja produkcyjna w dist/
 - Reguły profilu i tabela kombinacji: `src/domain/rules.ts`.
 - Publikacja: `.github/workflows/deploy.yml` – po każdym pushu na `main` testy, build i wdrożenie na GitHub Pages
   (w ustawieniach repo: **Settings → Pages → Source: GitHub Actions**).
+
+## Etap 2 – AI (Gemini)
+
+- Klucz Gemini API wpisujesz w **Profilu sprzedawcy**; zostaje tylko w localStorage tej przeglądarki. Bez klucza działa tryb ręczny.
+- **Nazwy modeli:** jedyne miejsce to `src/ai/config.ts` (`MODELS.strong`, `MODELS.fast`).
+- Przebieg: Produkt → **Szukaj z AI** (identyfikacja) → **Potwierdzenie** (edytowalne dane, różnice PL/DE, GPSR) → wyszukiwanie ofert po źródłach i rynkach → URL Context dla najlepszych kandydatów → Kalkulacja.
+- Kod:
+  - `src/ai/parse.ts` – odporne parsowanie JSON z odpowiedzi modelu (+ drugie wywołanie naprawiające JSON w `pipeline.ts`),
+  - `src/ai/verify.ts` – weryfikacja cen: domena linku vs domena chunków, `groundingSupports`, URL Context,
+  - `src/ai/pipeline.ts`, `src/ai/searchFlow.ts` – identyfikacja, wyszukiwanie, kandydaci do URL Context, cache,
+  - `src/ai/store.ts` – cache (per EAN + źródło, czas edytowalny) i licznik wywołań (sesja / miesiąc / z wyszukiwarką, limit),
+  - testy na przykładowych odpowiedziach: `src/ai/*.test.ts`, odpowiedzi w `src/ai/fixtures.ts`.
+- **Cache domyślnie wyłączony** – włącz w profilu po sprawdzeniu aktualnych warunków Gemini API (Grounding with Google Search).
