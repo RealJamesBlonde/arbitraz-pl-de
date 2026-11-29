@@ -4,9 +4,10 @@
  */
 export const MODELS = {
   /** Szybszy i tańszy: kurs EUR/PLN, naprawa JSON, proste zadania. */
-  fast: 'gemini-3.8-flash',
-  /** Mocniejszy: identyfikacja produktu, wyszukiwanie ofert, potwierdzanie cen przez URL Context. */
-  strong: 'gemini-3.1-pro-preview',
+  fast: 'gemini-3.6-flash',
+  /** Mocniejszy: identyfikacja produktu, wyszukiwanie ofert, potwierdzanie cen przez URL Context.
+   *  Na razie ten sam stabilny model co `fast` – zmień tutaj, gdy będzie dostępny stabilny mocniejszy model. */
+  strong: 'gemini-3.6-flash',
 } as const;
 
 export type ModelRole = keyof typeof MODELS;

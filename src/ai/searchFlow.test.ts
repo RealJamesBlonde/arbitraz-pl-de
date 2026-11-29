@@ -104,6 +104,14 @@ describe('przebieg wyszukiwania ofert', () => {
     expect(out.meta.map((m) => m.error?.kind)).toEqual(['network', 'noResults']);
   });
 
+  it('niedostępny model (404) przerywa wyszukiwanie z komunikatem o config.ts', async () => {
+    const gen = router({ 'Szukam cen na Allegro…': Object.assign(new Error('models/x is not found for API version v1beta'), { status: 404 }) });
+    const out = await runOfferSearch({ gen, kv: memoryKV(), identity, product, tasks, ai, eurPln: 4.25, useCache: true, now: NOW });
+    expect(out.fatal?.kind).toBe('modelNotFound');
+    expect(out.fatal?.message).toContain('src/ai/config.ts');
+    expect(gen.calls).toHaveLength(1);
+  });
+
   it('nieprawidłowy klucz / limit przerywa całe wyszukiwanie', async () => {
     const gen = router({ 'Szukam cen na Allegro…': new AiError('invalidKey', 'zły klucz') });
     const out = await runOfferSearch({ gen, kv: memoryKV(), identity, product, tasks, ai, eurPln: 4.25, useCache: true, now: NOW });
