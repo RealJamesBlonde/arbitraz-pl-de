@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultProduct, defaultProfile, defaultSettings, emptyPurchase, emptySale } from './defaults';
-import { ageLabel, buildCombinations, isMarginEligible, marginColor, marketAvailability, productFlags } from './rules';
+import { ageLabel, buildCombinations, confirmPrice, countUnverified, isMarginEligible, marginColor, marketAvailability, productFlags } from './rules';
 import { round2 } from '../calc/calculator';
 
 describe('dostępność rynków wg profilu', () => {
@@ -36,8 +36,8 @@ describe('tabela kombinacji', () => {
   const unverified = { ...emptyPurchase('olx'), unitPrice: 50, confidence: 'niezweryfikowana' as const };
   const sale = { ...emptySale('ebay'), competitorPriceEur: 65 };
 
-  it('sortuje wg zysku, niezweryfikowane na końcu', () => {
-    const c = buildCombinations([pricey, unverified, cheap], [sale], product, defaultProfile, defaultSettings);
+  it('sortuje wg zysku; niezweryfikowane (gdy pokazywane) na końcu', () => {
+    const c = buildCombinations([pricey, unverified, cheap], [sale], product, defaultProfile, { ...defaultSettings, includeUnverified: true });
     expect(c.map((x) => x.purchase.source)).toEqual(['allegro', 'ceneo', 'olx']);
   });
 
@@ -151,5 +151,43 @@ describe('cena wymagana przez minimalną marżę wyższa niż konkurencja', () =
     const [c] = buildCombinations([offer], [{ ...emptySale('ebay'), competitorPriceEur: 65, myPriceEur: 80 }], product, defaultProfile, defaultSettings);
     expect(c.priceSource).toBe('moja');
     expect(c.suggestion!.cannotCompete).toBe(true);
+  });
+});
+
+describe('ceny niezweryfikowane poza tabelą wyników', () => {
+  const product = { ...defaultProduct, markets: ['ebay' as const] };
+  const verified = { ...emptyPurchase('allegro'), unitPrice: 100, confidence: 'snippet' as const };
+  const unverified = { ...emptyPurchase('ceneo'), unitPrice: 50, confidence: 'niezweryfikowana' as const };
+  const sale = { ...emptySale('ebay'), competitorPriceEur: 65, confidence: 'strona' as const };
+  const unverifiedSale = { ...emptySale('ebay'), competitorPriceEur: 80, confidence: 'niezweryfikowana' as const };
+
+  it('domyślnie pomija oferty zakupu i sprzedaży z ceną niezweryfikowaną', () => {
+    const c = buildCombinations([verified, unverified], [sale, unverifiedSale], product, defaultProfile, defaultSettings);
+    expect(c).toHaveLength(1);
+    expect(c[0].purchase.source).toBe('allegro');
+    expect(c[0].sale.competitorPriceEur).toBe(65);
+  });
+
+  it('po „potwierdzam cenę” oferta trafia do tabeli jako wpisana ręcznie', () => {
+    const now = new Date('2026-11-29T10:00:00Z');
+    const confirmed = confirmPrice(unverified, now);
+    expect(confirmed).toMatchObject({ confidence: 'reczna', enteredAt: now.toISOString(), verifyNote: 'cena potwierdzona ręcznie' });
+    const c = buildCombinations([verified, confirmed], [sale], product, defaultProfile, defaultSettings);
+    expect(c.map((x) => x.purchase.source).sort()).toEqual(['allegro', 'ceneo']);
+    expect(c.every((x) => !x.unverified)).toBe(true);
+  });
+
+  it('opcja „pokaż też niezweryfikowane”: są w tabeli, oznaczone i na końcu', () => {
+    const c = buildCombinations([unverified, verified], [sale], product, defaultProfile, { ...defaultSettings, includeUnverified: true });
+    expect(c.map((x) => [x.purchase.source, x.unverified])).toEqual([
+      ['allegro', false],
+      ['ceneo', true],
+    ]);
+  });
+
+  it('licznik ofert czekających na potwierdzenie (bez odrzuconych i bez ceny)', () => {
+    const noPrice = { ...emptyPurchase('olx'), confidence: 'niezweryfikowana' as const };
+    const rejected = { ...unverified, rejected: true };
+    expect(countUnverified([verified, unverified, noPrice, rejected], [sale, unverifiedSale])).toBe(2);
   });
 });

@@ -1,9 +1,9 @@
 import { emptyPurchase, emptySale } from '../domain/defaults';
 import { isMarginEligible, isNonEuSource } from '../domain/rules';
 import { MARKETS, SOURCES, type Market, type ProductForm, type PurchaseOffer, type SaleOffer, type TriState } from '../domain/types';
-import { ageLabel } from '../domain/rules';
+import { ageLabel, confirmPrice } from '../domain/rules';
 import type { TaskMeta } from '../ai/searchFlow';
-import { AiErrorBox, ConfidenceBadge, SearchSuggestions, SourcesList } from './AiBits';
+import { AiErrorBox, AiLink, ConfidenceBadge, SearchSuggestions, SourcesList } from './AiBits';
 import { Card, Field, Note, Num, NumInput, Select, Toggle } from './ui';
 
 const triOptions: { value: TriState; label: string }[] = [
@@ -32,6 +32,7 @@ export function OffersStep(props: {
   const markets = MARKETS.filter((m) => product.markets.includes(m.id));
 
   // Zmiana ceny lub linku = cena wpisana ręcznie (człowiek zatwierdza/poprawia). Inne pola nie zmieniają poziomu pewności.
+  const hasPrice = (o: PurchaseOffer | SaleOffer) => ('unitPrice' in o ? (o.unitPrice ?? 0) : (o.competitorPriceEur ?? 0)) > 0;
   const updP = (id: string, patch: Partial<PurchaseOffer>) =>
     props.onPurchases(props.purchases.map((o) => (o.id === id ? withManual(o, patch, ['unitPrice', 'deliveryToMe', 'link']) : o)));
   const updS = (id: string, patch: Partial<SaleOffer>) =>
@@ -140,12 +141,13 @@ export function OffersStep(props: {
                 {props.marginSchemeOn && (
                   <span className="badge">{isMarginEligible(o) ? 'procedura marży' : 'zwykły VAT (nie używany bez faktury)'}</span>
                 )}
-                {o.link && (
-                  <a href={o.link} target="_blank" rel="noreferrer noopener">
-                    otwórz link ↗
-                  </a>
-                )}
+                <OfferLink o={o} />
                 <span className="spacer" />
+                {o.confidence === 'niezweryfikowana' && hasPrice(o) && (
+                  <button className="small primary" onClick={() => props.onPurchases(props.purchases.map((x) => (x.id === o.id ? confirmPrice(x) : x)))} title="Sprawdziłem cenę – uwzględnij ofertę w tabeli wyników">
+                    Potwierdzam cenę
+                  </button>
+                )}
                 <button className="small ghost" onClick={() => updP(o.id, { rejected: !o.rejected })}>
                   {o.rejected ? 'Przywróć' : 'Odrzuć'}
                 </button>
@@ -222,12 +224,13 @@ export function OffersStep(props: {
               <OfferNotes o={o} />
               <div className="offer-foot">
                 <ConfidenceBadge confidence={o.confidence} fromCache={o.fromCache} enteredAt={o.fromAi ? o.enteredAt : undefined} title={o.verifyNote} />
-                {o.link && (
-                  <a href={o.link} target="_blank" rel="noreferrer noopener">
-                    otwórz link ↗
-                  </a>
-                )}
+                <OfferLink o={o} />
                 <span className="spacer" />
+                {o.confidence === 'niezweryfikowana' && hasPrice(o) && (
+                  <button className="small primary" onClick={() => props.onSales(props.sales.map((x) => (x.id === o.id ? confirmPrice(x) : x)))} title="Sprawdziłem cenę – uwzględnij ofertę w tabeli wyników">
+                    Potwierdzam cenę
+                  </button>
+                )}
                 <button className="small ghost" onClick={() => updS(o.id, { rejected: !o.rejected })}>
                   {o.rejected ? 'Przywróć' : 'Odrzuć'}
                 </button>
@@ -292,20 +295,60 @@ export function OffersStep(props: {
 function withManual<T extends { confidence: string; enteredAt: string; urlCheckNote?: string; fromCache?: boolean }>(o: T, patch: Partial<T>, priceKeys: (keyof T)[]): T {
   const touchesPrice = priceKeys.some((k) => k in patch && patch[k] !== o[k]);
   if (!touchesPrice) return { ...o, ...patch };
-  return { ...o, ...patch, confidence: 'reczna', enteredAt: new Date().toISOString(), urlCheckNote: undefined, fromCache: false };
+  const linkEdited = 'link' in patch && (patch as { link?: string }).link !== (o as unknown as { link: string }).link;
+  return {
+    ...o,
+    ...patch,
+    confidence: 'reczna',
+    enteredAt: new Date().toISOString(),
+    urlCheckNote: undefined,
+    fromCache: false,
+    ...(linkEdited ? { searchLinkShop: undefined, aiLink: undefined } : {}),
+  };
 }
 
-function OfferNotes({ o }: { o: { verifyNote?: string; urlCheckNote?: string; link: string; confidence: string } }) {
-  if (!o.verifyNote && !o.urlCheckNote) return null;
+/**
+ * Główny link: adres oferty (tylko gdy potwierdzony przez URL Context) albo wyszukiwanie w sklepie.
+ * Adres podany przez AI – obok, jako drugi, mniejszy link z ostrzeżeniem.
+ */
+function OfferLink({ o }: { o: { link: string; searchLinkShop?: string; aiLink?: string } }) {
+  if (!o.link) return null;
+  if (o.searchLinkShop) {
+    return (
+      <span className="search-link">
+        <a href={o.link} target="_blank" rel="noreferrer noopener">
+          Szukaj w {o.searchLinkShop} ↗
+        </a>{' '}
+        <span className="warn-text">sprawdź cenę ręcznie</span>
+        {o.aiLink && <AiLink url={o.aiLink} />}
+      </span>
+    );
+  }
+  return (
+    <a href={o.link} target="_blank" rel="noreferrer noopener">
+      otwórz link ↗
+    </a>
+  );
+}
+
+function OfferNotes({ o }: { o: { verifyNote?: string; urlCheckNote?: string; link: string; confidence: string; searchLinkShop?: string } }) {
+  const pending = o.confidence === 'niezweryfikowana';
+  if (!o.verifyNote && !o.urlCheckNote && !pending && !o.searchLinkShop) return null;
   const failed = !!o.urlCheckNote && o.confidence !== 'strona';
   return (
     <div className="offer-notes">
-      {o.verifyNote && o.confidence !== 'reczna' && <p className="hint">Weryfikacja: {o.verifyNote}</p>}
+      {o.verifyNote && (o.confidence !== 'reczna' || o.verifyNote === 'cena potwierdzona ręcznie') && <p className="hint">Weryfikacja: {o.verifyNote}</p>}
+      {o.searchLinkShop && o.confidence !== 'reczna' && (
+        <p className="hint">Adres oferty nie został potwierdzony przez otwarcie strony – główny link prowadzi do wyszukiwania w {o.searchLinkShop}.</p>
+      )}
+      {pending && (
+        <p className="hint warn-text">Ta oferta nie trafia do tabeli wyników, dopóki nie wpiszesz ceny lub nie klikniesz „Potwierdzam cenę”.</p>
+      )}
       {o.urlCheckNote && (
         <p className={'hint' + (failed ? ' warn-text' : '')}>
           {failed ? '⚠️ ' : '✓ '}
           {o.urlCheckNote}
-          {failed && o.link && (
+          {failed && o.link && !o.searchLinkShop && (
             <>
               {' '}
               <a className="button-link" href={o.link} target="_blank" rel="noreferrer noopener">

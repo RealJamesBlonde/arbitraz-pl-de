@@ -5,7 +5,8 @@ import type { Condition, ProductIdentity } from '../domain/types';
 const NO_INVENT = `STRICT RULES:
 - Never invent or estimate prices, shipping costs, sales counts, rankings or any other data.
 - If a value is not visible in a source you found, write "brak danych" (or null for numbers).
-- Every price MUST come with the direct URL of the page where you saw it (the shop/marketplace URL, never a google.com or vertexaisearch redirect link).`;
+- Every price MUST come with the direct URL of the page where you saw it (the shop/marketplace URL, never a google.com or vertexaisearch redirect link).
+- Give only URLs that appear literally in your search results. Never build, complete or guess a URL yourself (e.g. from a product name, offer ID or the shop's URL pattern). If you do not have the exact URL from the results, write "brak danych" as the URL.`;
 
 const JSON_FORMAT = `Return the JSON in a single fenced block that starts with \`\`\`json and ends with \`\`\`. Do not copy the // explanations into your JSON.`;
 

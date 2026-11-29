@@ -3,7 +3,8 @@ import { emptyPurchase } from '../domain/defaults';
 import type { AiSettings, ProductIdentity } from '../domain/types';
 import { AiError, type GenRequest, type GenResponse, type Generate } from './client';
 import { purchaseResponse, saleResponse, urlBlockedResponse, urlOkResponse } from './fixtures';
-import { buildTasks, cacheKeysFor, estimateCalls, replaceAiOffers, runOfferSearch } from './searchFlow';
+import { buildTasks, cacheKeysFor, estimateCalls, replaceAiOffers, runOfferSearch, withSearchLinkIfUnconfirmed } from './searchFlow';
+import { purchasePrompt, salePrompt } from './prompts';
 import { cachedSince, memoryKV } from './store';
 
 const NOW = new Date('2026-11-28T10:00:00Z');
@@ -128,5 +129,119 @@ describe('przebieg wyszukiwania ofert', () => {
     const newAi = { ...emptyPurchase('allegro'), unitPrice: 2, fromAi: true };
     const merged = replaceAiOffers([manual, empty, oldAi, otherAi], [newAi], (o) => o.source, new Set(['allegro']), (o) => (o.unitPrice ?? 0) > 0);
     expect(merged).toEqual([newAi, manual, otherAi]);
+  });
+});
+
+describe('niepotwierdzone adresy ofert → link do wyszukiwania w sklepie', () => {
+  const tasks = buildTasks(['allegro'], ['ebay']);
+  const byLabel = { 'Szukam cen na Allegro…': purchaseResponse, 'Szukam cen konkurencji na eBay.de…': saleResponse };
+  const EAN = '5099206103310';
+
+  it('bez URL Context żaden adres nie jest potwierdzony: główny link = wyszukiwanie po EAN, adres AI obok; status ceny bez zmian', async () => {
+    const out = await runOfferSearch({ gen: router(byLabel), kv: memoryKV(), identity, product, tasks, ai: { ...ai, urlCheck: false }, eurPln: 4.25, useCache: true, now: NOW });
+    const byPrice = (p: number) => out.purchases.find((o) => o.unitPrice === p)!;
+    // Allegro: cena „ze snippetu” zostaje, ale adres oferty nie jest potwierdzony → wyszukiwanie w Allegro
+    expect(byPrice(189.99)).toMatchObject({
+      confidence: 'snippet',
+      link: `https://allegro.pl/listing?string=${EAN}`,
+      searchLinkShop: 'Allegro',
+      aiLink: 'https://allegro.pl/oferta/mysz-mx-master-3s-123',
+    });
+    // x-kom: domena jest, ale cena niepodparta → wyszukiwanie w x-kom
+    expect(byPrice(199)).toMatchObject({
+      confidence: 'niezweryfikowana',
+      link: `https://www.x-kom.pl/szukaj?q=${EAN}`,
+      searchLinkShop: 'x-kom',
+      aiLink: 'https://www.x-kom.pl/p/1077052-mysz',
+    });
+    // Media Expert: domeny nie ma w źródłach → wyszukiwanie w Media Expert
+    expect(byPrice(209.99)).toMatchObject({ confidence: 'niezweryfikowana', searchLinkShop: 'Media Expert' });
+    // eBay.de: „ze snippetu” → status ceny bez zmian, link do wyszukiwania, adres AI obok
+    expect(out.sales[0]).toMatchObject({
+      confidence: 'snippet',
+      link: `https://www.ebay.de/sch/i.html?_nkw=${EAN}`,
+      searchLinkShop: 'eBay.de',
+      aiLink: 'https://www.ebay.de/itm/987654321',
+    });
+  });
+
+  it('URL Context: udane otwarcie → adres oferty; blokada strony → wyszukiwanie mimo ceny „ze snippetu”', async () => {
+    const out = await runOfferSearch({
+      gen: router(byLabel, {
+        'https://allegro.pl/oferta/mysz-mx-master-3s-123': urlOkResponse('https://allegro.pl/oferta/mysz-mx-master-3s-123', 189.99),
+        'https://www.ebay.de/itm/987654321': urlBlockedResponse('https://www.ebay.de/itm/987654321'),
+      }),
+      kv: memoryKV(), identity, product, tasks, ai, eurPln: 4.25, useCache: true, now: NOW,
+    });
+    const allegro = out.purchases.find((o) => o.unitPrice === 189.99)!;
+    expect(allegro).toMatchObject({ confidence: 'strona', link: 'https://allegro.pl/oferta/mysz-mx-master-3s-123' });
+    expect(allegro.searchLinkShop).toBeUndefined();
+    expect(allegro.aiLink).toBeUndefined();
+    expect(out.sales[0]).toMatchObject({ confidence: 'snippet', searchLinkShop: 'eBay.de', aiLink: 'https://www.ebay.de/itm/987654321' });
+  });
+
+  it('zmyślony adres Allegro bez podparcia → https://allegro.pl/listing?string=EAN', async () => {
+    const fakeAllegro: GenResponse = {
+      text: '```json\n{"offers":[{"seller":"Sklep","price":150,"url":"https://allegro.pl/oferta/zmyslona-oferta-999"}]}\n```',
+      groundingMetadata: { groundingChunks: [{ web: { uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/X', title: 'allegro.pl' } }], groundingSupports: [] },
+    };
+    const out = await runOfferSearch({
+      gen: router({ 'Szukam cen na Allegro…': fakeAllegro }),
+      kv: memoryKV(), identity, product, tasks: buildTasks(['allegro'], []), ai: { ...ai, urlCheck: false }, eurPln: 4.25, useCache: true, now: NOW,
+    });
+    expect(out.purchases[0]).toMatchObject({
+      link: `https://allegro.pl/listing?string=${EAN}`,
+      searchLinkShop: 'Allegro',
+      confidence: 'niezweryfikowana',
+      aiLink: 'https://allegro.pl/oferta/zmyslona-oferta-999',
+    });
+  });
+
+  it('URL Context potwierdził cenę → adres oferty zostaje mimo braku podparcia w groundingu', async () => {
+    const url = 'https://www.x-kom.pl/p/1077052-mysz';
+    const resp: GenResponse = { text: '```json\n{"offers":[{"seller":"x-kom","price":199,"url":"' + url + '"}]}\n```' };
+    const out = await runOfferSearch({
+      gen: router({ 'Szukam cen na Allegro…': resp }, { [url]: urlOkResponse(url, 199) }),
+      kv: memoryKV(), identity, product, tasks: buildTasks(['allegro'], []), ai, eurPln: 4.25, useCache: true, now: NOW,
+    });
+    expect(out.purchases[0]).toMatchObject({ confidence: 'strona', link: url });
+    expect(out.purchases[0].searchLinkShop).toBeUndefined();
+  });
+
+  it('brak adresu („brak danych”) → wyszukiwanie w sklepie domyślnym źródła; bez EAN – po nazwie', async () => {
+    const resp: GenResponse = { text: '```json\n{"lowest":{"price":70,"shipping":0,"total":70,"url":"brak danych"}}\n```' };
+    const out = await runOfferSearch({
+      gen: router({ 'Szukam cen konkurencji na Kaufland.de…': resp }),
+      kv: memoryKV(), identity: { ...identity, ean: '' }, product: { ...product, ean: '' }, tasks: buildTasks([], ['kaufland']), ai, eurPln: 4.25, useCache: true, now: NOW,
+    });
+    expect(out.sales[0]).toMatchObject({ confidence: 'niezweryfikowana', link: 'https://www.kaufland.de/s/?search_value=Maus', searchLinkShop: 'Kaufland.de' });
+  });
+
+  it('wyniki z cache zachowują linki wyszukiwania', async () => {
+    const kv = memoryKV();
+    const noUrl = { ...ai, urlCheck: false };
+    await runOfferSearch({ gen: router(byLabel), kv, identity, product, tasks, ai: noUrl, eurPln: 4.25, useCache: true, now: NOW });
+    const out = await runOfferSearch({ gen: router({}), kv, identity, product, tasks, ai: noUrl, eurPln: 4.25, useCache: true, now: NOW });
+    expect(out.purchases.find((o) => o.unitPrice === 199)).toMatchObject({ fromCache: true, searchLinkShop: 'x-kom' });
+  });
+
+  it('withSearchLinkIfUnconfirmed: nie rusza ofert z URL Context ani wpisanych ręcznie; „ze snippetu” dostaje link wyszukiwania', () => {
+    const manual = { ...emptyPurchase('allegro'), unitPrice: 10, link: 'https://allegro.pl/oferta/moja' };
+    expect(withSearchLinkIfUnconfirmed(manual, 'allegro', EAN)).toBe(manual);
+    const page = { ...manual, confidence: 'strona' as const };
+    expect(withSearchLinkIfUnconfirmed(page, 'allegro', EAN)).toBe(page);
+    const snippet = withSearchLinkIfUnconfirmed({ ...manual, confidence: 'snippet' as const }, 'allegro', EAN);
+    expect(snippet).toMatchObject({ confidence: 'snippet', searchLinkShop: 'Allegro', aiLink: 'https://allegro.pl/oferta/moja' });
+    // ponowne wywołanie nie nadpisuje zapamiętanego adresu AI linkiem wyszukiwania
+    expect(withSearchLinkIfUnconfirmed(snippet, 'allegro', EAN)).toBe(snippet);
+  });
+});
+
+describe('prompt wyszukiwania', () => {
+  it('zakazuje składania adresów – tylko adresy dosłownie z wyników wyszukiwania', () => {
+    for (const p of [purchasePrompt(identity, 'nowy', 'allegro', 1), salePrompt(identity, 'nowy', 'ebay')]) {
+      expect(p).toContain('Give only URLs that appear literally in your search results');
+      expect(p).toContain('Never build, complete or guess a URL yourself');
+    }
   });
 });
