@@ -53,7 +53,7 @@ export function cacheKeysFor(product: { ean: string; name: string; condition: st
   return tasks.map((t) => cacheKey(pk, t.id));
 }
 
-const FATAL: AiErrorKind[] = ['noKey', 'invalidKey', 'quota', 'cancelled'];
+const FATAL: AiErrorKind[] = ['noKey', 'invalidKey', 'modelNotFound', 'quota', 'cancelled'];
 
 type AnyResult = SearchResult<PurchaseOffer> | SearchResult<SaleOffer>;
 

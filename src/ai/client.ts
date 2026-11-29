@@ -25,7 +25,7 @@ export interface GenResponse {
 
 export type Generate = (req: GenRequest) => Promise<GenResponse>;
 
-export type AiErrorKind = 'noKey' | 'invalidKey' | 'quota' | 'network' | 'noResults' | 'blocked' | 'parse' | 'cancelled' | 'server' | 'other';
+export type AiErrorKind = 'noKey' | 'invalidKey' | 'modelNotFound' | 'quota' | 'network' | 'noResults' | 'blocked' | 'parse' | 'cancelled' | 'server' | 'other';
 
 export class AiError extends Error {
   constructor(
@@ -40,6 +40,7 @@ export class AiError extends Error {
 export const ERROR_TEXT: Record<AiErrorKind, string> = {
   noKey: 'Brak klucza Gemini API – wpisz go w profilu sprzedawcy.',
   invalidKey: 'Nieprawidłowy klucz Gemini API (albo brak uprawnień do modelu). Sprawdź klucz w profilu sprzedawcy.',
+  modelNotFound: 'Model niedostępny – zmień nazwę modelu w src/ai/config.ts.',
   quota: 'Przekroczony limit API (za dużo zapytań na minutę albo wyczerpany budżet). Spróbuj ponownie za chwilę.',
   network: 'Brak połączenia z Gemini API. Sprawdź internet i spróbuj ponownie.',
   noResults: 'Wyszukiwanie nie znalazło wyników.',
@@ -58,6 +59,9 @@ export function classifyError(e: unknown): AiError {
   const status = typeof err?.status === 'number' ? err.status : Number(msg.match(/\b(4\d\d|5\d\d)\b/)?.[1] ?? NaN);
   if (/api[ _-]?key/i.test(msg) && /(not valid|invalid|expired)/i.test(msg)) return new AiError('invalidKey', ERROR_TEXT.invalidKey);
   if (status === 401 || status === 403 || /PERMISSION_DENIED/.test(msg)) return new AiError('invalidKey', ERROR_TEXT.invalidKey);
+  if (status === 404 || /\bNOT_FOUND\b|is not found for API version/i.test(msg)) {
+    return new AiError('modelNotFound', `${ERROR_TEXT.modelNotFound} (${msg})`);
+  }
   if (status === 429 || /RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg)) return new AiError('quota', ERROR_TEXT.quota);
   if (status >= 500) return new AiError('server', ERROR_TEXT.server);
   if (/failed to fetch|fetch failed|network|ERR_/i.test(msg) || err?.name === 'TypeError') return new AiError('network', ERROR_TEXT.network);
@@ -68,7 +72,11 @@ export function classifyError(e: unknown): AiError {
 export function createGeminiGenerate(apiKey: string): Generate {
   let clientPromise: Promise<import('@google/genai').GoogleGenAI> | null = null;
   const client = () =>
-    (clientPromise ??= import('@google/genai').then(({ GoogleGenAI }) => new GoogleGenAI({ apiKey })));
+    (clientPromise ??= import('@google/genai').then(({ GoogleGenAI }) => new GoogleGenAI({
+      apiKey,
+      // Google Search (grounding) i URL Context są dostępne w API v1beta.
+      httpOptions: { apiVersion: 'v1beta' },
+    })));
 
   return async (req) => {
     if (!apiKey.trim()) throw new AiError('noKey', ERROR_TEXT.noKey);

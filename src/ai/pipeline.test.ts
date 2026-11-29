@@ -224,6 +224,15 @@ describe('klient: błędy i liczniki', () => {
     expect(classifyError(new TypeError('Failed to fetch')).kind).toBe('network');
   });
 
+  it('404 – model niedostępny: czytelny komunikat z plikiem konfiguracji', () => {
+    const msg = 'models/gemini-3.1-pro-preview is not found for API version v1, or is not supported for generateContent.';
+    const e = classifyError({ status: 404, message: msg });
+    expect(e.kind).toBe('modelNotFound');
+    expect(e.message).toContain('Model niedostępny – zmień nazwę modelu w src/ai/config.ts');
+    expect(e.message).toContain('gemini-3.1-pro-preview');
+    expect(classifyError(new Error(`got status: 404 Not Found. ${msg}`)).kind).toBe('modelNotFound');
+  });
+
   it('withHooks: licznik, opis czynności i limit z pytaniem', async () => {
     const counted: GenRequest[] = [];
     const labels: string[] = [];

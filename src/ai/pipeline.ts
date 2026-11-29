@@ -296,7 +296,7 @@ export async function confirmByUrl(gen: Generate, c: Candidate, productName: str
       label: `Otwieram stronę ${hostOf(c.url)}, żeby potwierdzić cenę…`,
     });
   } catch (e) {
-    if (e instanceof AiError && ['quota', 'cancelled', 'invalidKey', 'noKey'].includes(e.kind)) throw e;
+    if (e instanceof AiError && ['quota', 'cancelled', 'invalidKey', 'noKey', 'modelNotFound'].includes(e.kind)) throw e;
     return evaluateUrlCheck(c.url, c.price, [], null, tolerancePct);
   }
   const parsed = parseModelJson<Obj>(response.text);
