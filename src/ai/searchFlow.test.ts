@@ -137,12 +137,16 @@ describe('niepotwierdzone adresy ofert → link do wyszukiwania w sklepie', () =
   const byLabel = { 'Szukam cen na Allegro…': purchaseResponse, 'Szukam cen konkurencji na eBay.de…': saleResponse };
   const EAN = '5099206103310';
 
-  it('potwierdzone (grounding z tej domeny / URL Context) zachowują adres; pozostałe dostają wyszukiwanie po EAN', async () => {
+  it('bez URL Context żaden adres nie jest potwierdzony: główny link = wyszukiwanie po EAN, adres AI obok; status ceny bez zmian', async () => {
     const out = await runOfferSearch({ gen: router(byLabel), kv: memoryKV(), identity, product, tasks, ai: { ...ai, urlCheck: false }, eurPln: 4.25, useCache: true, now: NOW });
     const byPrice = (p: number) => out.purchases.find((o) => o.unitPrice === p)!;
-    // Allegro: „ze snippetu” → oryginalny adres oferty
-    expect(byPrice(189.99)).toMatchObject({ confidence: 'snippet', link: 'https://allegro.pl/oferta/mysz-mx-master-3s-123' });
-    expect(byPrice(189.99).searchLinkShop).toBeUndefined();
+    // Allegro: cena „ze snippetu” zostaje, ale adres oferty nie jest potwierdzony → wyszukiwanie w Allegro
+    expect(byPrice(189.99)).toMatchObject({
+      confidence: 'snippet',
+      link: `https://allegro.pl/listing?string=${EAN}`,
+      searchLinkShop: 'Allegro',
+      aiLink: 'https://allegro.pl/oferta/mysz-mx-master-3s-123',
+    });
     // x-kom: domena jest, ale cena niepodparta → wyszukiwanie w x-kom
     expect(byPrice(199)).toMatchObject({
       confidence: 'niezweryfikowana',
@@ -152,8 +156,28 @@ describe('niepotwierdzone adresy ofert → link do wyszukiwania w sklepie', () =
     });
     // Media Expert: domeny nie ma w źródłach → wyszukiwanie w Media Expert
     expect(byPrice(209.99)).toMatchObject({ confidence: 'niezweryfikowana', searchLinkShop: 'Media Expert' });
-    // eBay.de: „ze snippetu” → oryginalny adres
-    expect(out.sales[0]).toMatchObject({ confidence: 'snippet', link: 'https://www.ebay.de/itm/987654321' });
+    // eBay.de: „ze snippetu” → status ceny bez zmian, link do wyszukiwania, adres AI obok
+    expect(out.sales[0]).toMatchObject({
+      confidence: 'snippet',
+      link: `https://www.ebay.de/sch/i.html?_nkw=${EAN}`,
+      searchLinkShop: 'eBay.de',
+      aiLink: 'https://www.ebay.de/itm/987654321',
+    });
+  });
+
+  it('URL Context: udane otwarcie → adres oferty; blokada strony → wyszukiwanie mimo ceny „ze snippetu”', async () => {
+    const out = await runOfferSearch({
+      gen: router(byLabel, {
+        'https://allegro.pl/oferta/mysz-mx-master-3s-123': urlOkResponse('https://allegro.pl/oferta/mysz-mx-master-3s-123', 189.99),
+        'https://www.ebay.de/itm/987654321': urlBlockedResponse('https://www.ebay.de/itm/987654321'),
+      }),
+      kv: memoryKV(), identity, product, tasks, ai, eurPln: 4.25, useCache: true, now: NOW,
+    });
+    const allegro = out.purchases.find((o) => o.unitPrice === 189.99)!;
+    expect(allegro).toMatchObject({ confidence: 'strona', link: 'https://allegro.pl/oferta/mysz-mx-master-3s-123' });
+    expect(allegro.searchLinkShop).toBeUndefined();
+    expect(allegro.aiLink).toBeUndefined();
+    expect(out.sales[0]).toMatchObject({ confidence: 'snippet', searchLinkShop: 'eBay.de', aiLink: 'https://www.ebay.de/itm/987654321' });
   });
 
   it('zmyślony adres Allegro bez podparcia → https://allegro.pl/listing?string=EAN', async () => {
@@ -201,10 +225,14 @@ describe('niepotwierdzone adresy ofert → link do wyszukiwania w sklepie', () =
     expect(out.purchases.find((o) => o.unitPrice === 199)).toMatchObject({ fromCache: true, searchLinkShop: 'x-kom' });
   });
 
-  it('withSearchLinkIfUnconfirmed nie rusza ofert potwierdzonych ani wpisanych ręcznie', () => {
+  it('withSearchLinkIfUnconfirmed: nie rusza ofert z URL Context ani wpisanych ręcznie; „ze snippetu” dostaje link wyszukiwania', () => {
     const manual = { ...emptyPurchase('allegro'), unitPrice: 10, link: 'https://allegro.pl/oferta/moja' };
     expect(withSearchLinkIfUnconfirmed(manual, 'allegro', EAN)).toBe(manual);
-    const snippet = { ...manual, confidence: 'snippet' as const };
+    const page = { ...manual, confidence: 'strona' as const };
+    expect(withSearchLinkIfUnconfirmed(page, 'allegro', EAN)).toBe(page);
+    const snippet = withSearchLinkIfUnconfirmed({ ...manual, confidence: 'snippet' as const }, 'allegro', EAN);
+    expect(snippet).toMatchObject({ confidence: 'snippet', searchLinkShop: 'Allegro', aiLink: 'https://allegro.pl/oferta/moja' });
+    // ponowne wywołanie nie nadpisuje zapamiętanego adresu AI linkiem wyszukiwania
     expect(withSearchLinkIfUnconfirmed(snippet, 'allegro', EAN)).toBe(snippet);
   });
 });

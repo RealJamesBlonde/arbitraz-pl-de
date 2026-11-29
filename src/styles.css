@@ -188,3 +188,6 @@ input.missing::placeholder { color: var(--red); }
 .dialog { background: var(--card); border-radius: var(--radius); padding: 18px; max-width: 460px; width: 100%; box-shadow: 0 10px 40px rgb(0 0 0 / 0.3); }
 .dialog p { margin-top: 0; }
 .search-link a { font-weight: 600; }
+.ai-link { font-size: 0.78rem; color: var(--muted); margin-left: 8px; }
+.ai-link a { color: var(--muted); }
+.links { flex-wrap: wrap; }

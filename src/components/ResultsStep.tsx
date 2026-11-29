@@ -5,6 +5,7 @@ import { ageLabel, buildCombinations, countUnverified, isNonEuSource, marginColo
 import { CONFIDENCE_LABEL, MARKETS, SOURCES, type CalcSettings, type ProductForm, type PurchaseOffer, type SaleOffer, type SellerProfile } from '../domain/types';
 import { eur, pct, zl } from '../format';
 import { Card, Field, Note, Num, Toggle } from './ui';
+import { AiLink } from './AiBits';
 
 const demandLabel = { wysoki: 'wysoki', sredni: 'średni', niski: 'niski', brak: 'brak danych' } as const;
 const marketLabel = (id: string) => MARKETS.find((m) => m.id === id)?.label ?? id;
@@ -221,14 +222,20 @@ function ComboDetails({ c }: { c: Combination }) {
       )}
       <div className="links">
         {c.purchase.link && (
-          <a href={c.purchase.link} target="_blank" rel="noreferrer noopener">
-            {c.purchase.searchLinkShop ? `Szukaj w ${c.purchase.searchLinkShop} ↗ (sprawdź cenę ręcznie)` : 'Oferta zakupu ↗'}
-          </a>
+          <span>
+            <a href={c.purchase.link} target="_blank" rel="noreferrer noopener">
+              {c.purchase.searchLinkShop ? `Zakup: szukaj w ${c.purchase.searchLinkShop} ↗ (sprawdź cenę ręcznie)` : 'Oferta zakupu ↗'}
+            </a>
+            {c.purchase.searchLinkShop && c.purchase.aiLink && <AiLink url={c.purchase.aiLink} />}
+          </span>
         )}
         {c.sale.link && (
-          <a href={c.sale.link} target="_blank" rel="noreferrer noopener">
-            {c.sale.searchLinkShop ? `Szukaj w ${c.sale.searchLinkShop} ↗ (sprawdź cenę ręcznie)` : 'Konkurencja ↗'}
-          </a>
+          <span>
+            <a href={c.sale.link} target="_blank" rel="noreferrer noopener">
+              {c.sale.searchLinkShop ? `Konkurencja: szukaj w ${c.sale.searchLinkShop} ↗ (sprawdź cenę ręcznie)` : 'Konkurencja ↗'}
+            </a>
+            {c.sale.searchLinkShop && c.sale.aiLink && <AiLink url={c.sale.aiLink} />}
+          </span>
         )}
       </div>
     </div>

@@ -113,3 +113,15 @@ export function Dialog(props: { state: DialogState | null }) {
     </div>
   );
 }
+
+/** Drugi, mniejszy link: adres podany przez AI, niepotwierdzony. */
+export function AiLink({ url }: { url: string }) {
+  return (
+    <span className="ai-link">
+      <a href={url} target="_blank" rel="noreferrer noopener nofollow">
+        link od AI ↗
+      </a>{' '}
+      – może nie działać
+    </span>
+  );
+}

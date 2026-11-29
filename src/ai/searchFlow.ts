@@ -163,17 +163,21 @@ export function replaceAiOffers<T extends { fromAi?: boolean; link: string }>(
   return [...fresh, ...kept];
 }
 
-/** Oferta potwierdzona przez URL Context („odczytana ze strony”) lub przez grounding z tej samej domeny („ze snippetu”). */
-export function isConfirmedOffer(o: { confidence: string }): boolean {
-  return o.confidence === 'strona' || o.confidence === 'snippet';
+/**
+ * Adres oferty uznajemy za potwierdzony TYLKO po udanym URL Context („odczytana ze strony”).
+ * Grounding („ze snippetu”) potwierdza domenę i cenę, ale nie dokładny adres – model potrafi zmyślić ścieżkę oferty.
+ */
+export function isAddressConfirmed(o: { confidence: string }): boolean {
+  return o.confidence === 'strona';
 }
 
 /**
- * Niepotwierdzona oferta: adres podany przez model zastępujemy linkiem do wyszukiwania w sklepie
- * (adres modelu zostaje w `aiLink`), status „niezweryfikowana”.
+ * Adres niepotwierdzony przez URL Context: głównym linkiem staje się wyszukiwanie w sklepie,
+ * a adres podany przez model zostaje w `aiLink` (pokazywany obok jako „link od AI – może nie działać”).
+ * Poziom pewności CENY się nie zmienia (np. „ze snippetu” zostaje).
  */
 export function withSearchLinkIfUnconfirmed<T extends PurchaseOffer | SaleOffer>(o: T, sourceOrMarket: string, query: string): T {
-  if (isConfirmedOffer(o) || o.confidence === 'reczna') return o;
+  if (isAddressConfirmed(o) || o.confidence === 'reczna' || o.searchLinkShop) return o;
   const s = shopSearchLink({ link: o.link, sourceOrMarket, query });
-  return { ...o, confidence: 'niezweryfikowana', aiLink: o.link || undefined, link: s.url, searchLinkShop: s.shopName };
+  return { ...o, aiLink: o.link || undefined, link: s.url, searchLinkShop: s.shopName };
 }

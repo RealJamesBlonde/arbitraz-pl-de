@@ -3,7 +3,7 @@ import { isMarginEligible, isNonEuSource } from '../domain/rules';
 import { MARKETS, SOURCES, type Market, type ProductForm, type PurchaseOffer, type SaleOffer, type TriState } from '../domain/types';
 import { ageLabel, confirmPrice } from '../domain/rules';
 import type { TaskMeta } from '../ai/searchFlow';
-import { AiErrorBox, ConfidenceBadge, SearchSuggestions, SourcesList } from './AiBits';
+import { AiErrorBox, AiLink, ConfidenceBadge, SearchSuggestions, SourcesList } from './AiBits';
 import { Card, Field, Note, Num, NumInput, Select, Toggle } from './ui';
 
 const triOptions: { value: TriState; label: string }[] = [
@@ -307,8 +307,11 @@ function withManual<T extends { confidence: string; enteredAt: string; urlCheckN
   };
 }
 
-/** Link oferty albo – gdy adresu nie potwierdzono – link do wyszukiwania w sklepie. */
-function OfferLink({ o }: { o: { link: string; searchLinkShop?: string } }) {
+/**
+ * Główny link: adres oferty (tylko gdy potwierdzony przez URL Context) albo wyszukiwanie w sklepie.
+ * Adres podany przez AI – obok, jako drugi, mniejszy link z ostrzeżeniem.
+ */
+function OfferLink({ o }: { o: { link: string; searchLinkShop?: string; aiLink?: string } }) {
   if (!o.link) return null;
   if (o.searchLinkShop) {
     return (
@@ -317,6 +320,7 @@ function OfferLink({ o }: { o: { link: string; searchLinkShop?: string } }) {
           Szukaj w {o.searchLinkShop} ↗
         </a>{' '}
         <span className="warn-text">sprawdź cenę ręcznie</span>
+        {o.aiLink && <AiLink url={o.aiLink} />}
       </span>
     );
   }
@@ -329,16 +333,16 @@ function OfferLink({ o }: { o: { link: string; searchLinkShop?: string } }) {
 
 function OfferNotes({ o }: { o: { verifyNote?: string; urlCheckNote?: string; link: string; confidence: string; searchLinkShop?: string } }) {
   const pending = o.confidence === 'niezweryfikowana';
-  if (!o.verifyNote && !o.urlCheckNote && !pending) return null;
+  if (!o.verifyNote && !o.urlCheckNote && !pending && !o.searchLinkShop) return null;
   const failed = !!o.urlCheckNote && o.confidence !== 'strona';
   return (
     <div className="offer-notes">
       {o.verifyNote && (o.confidence !== 'reczna' || o.verifyNote === 'cena potwierdzona ręcznie') && <p className="hint">Weryfikacja: {o.verifyNote}</p>}
+      {o.searchLinkShop && o.confidence !== 'reczna' && (
+        <p className="hint">Adres oferty nie został potwierdzony przez otwarcie strony – główny link prowadzi do wyszukiwania w {o.searchLinkShop}.</p>
+      )}
       {pending && (
-        <p className="hint warn-text">
-          {o.searchLinkShop ? `Adres oferty niepotwierdzony – zamiast niego link do wyszukiwania w ${o.searchLinkShop}. ` : ''}
-          Ta oferta nie trafia do tabeli wyników, dopóki nie wpiszesz ceny lub nie klikniesz „Potwierdzam cenę”.
-        </p>
+        <p className="hint warn-text">Ta oferta nie trafia do tabeli wyników, dopóki nie wpiszesz ceny lub nie klikniesz „Potwierdzam cenę”.</p>
       )}
       {o.urlCheckNote && (
         <p className={'hint' + (failed ? ' warn-text' : '')}>
