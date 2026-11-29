@@ -5,6 +5,7 @@
 import { MARKETS, SOURCES, type AiSettings, type Condition, type Market, type ProductIdentity, type PurchaseOffer, type SaleOffer, type SourceLink } from '../domain/types';
 import { AiError, ERROR_TEXT, classifyError, type AiErrorKind, type Generate } from './client';
 import { applyUrlCheck, confirmByUrl, pickCandidates, searchPurchases, searchSales, type SearchResult } from './pipeline';
+import { searchQuery, shopSearchLink } from './shopSearch';
 import { cacheGet, cacheKey, cacheSet, productKey, type KV } from './store';
 
 export interface SearchTask {
@@ -120,7 +121,12 @@ export async function runOfferSearch(args: {
     }
   }
 
-  // Meta + zapis świeżych wyników do cache (już z wynikiem URL Context).
+  // Niepotwierdzone adresy ofert (model potrafi je zmyślać) → link do wyszukiwania w sklepie.
+  const ean = identity.ean || product.ean;
+  purchases = purchases.map((o) => (o.fromCache ? o : withSearchLinkIfUnconfirmed(o, o.source, searchQuery(ean, identity.namePl || product.name))));
+  sales = sales.map((o) => (o.fromCache ? o : withSearchLinkIfUnconfirmed(o, o.market, searchQuery(ean, identity.nameDe || identity.namePl || product.name))));
+
+  // Meta + zapis świeżych wyników do cache (już z wynikiem URL Context i linkami wyszukiwania).
   for (const { task, result, fromCache } of results.values()) {
     const offers = task.kind === 'buy' ? purchases.filter((o) => result.offers.some((x) => x.id === o.id)) : sales.filter((o) => result.offers.some((x) => x.id === o.id));
     if (!fromCache && ai.cacheEnabled) {
@@ -155,4 +161,19 @@ export function replaceAiOffers<T extends { fromAi?: boolean; link: string }>(
 ): T[] {
   const kept = current.filter((o) => (o.fromAi ? !targets.has(targetOf(o)) : hasValue(o) || o.link.trim() !== ''));
   return [...fresh, ...kept];
+}
+
+/** Oferta potwierdzona przez URL Context („odczytana ze strony”) lub przez grounding z tej samej domeny („ze snippetu”). */
+export function isConfirmedOffer(o: { confidence: string }): boolean {
+  return o.confidence === 'strona' || o.confidence === 'snippet';
+}
+
+/**
+ * Niepotwierdzona oferta: adres podany przez model zastępujemy linkiem do wyszukiwania w sklepie
+ * (adres modelu zostaje w `aiLink`), status „niezweryfikowana”.
+ */
+export function withSearchLinkIfUnconfirmed<T extends PurchaseOffer | SaleOffer>(o: T, sourceOrMarket: string, query: string): T {
+  if (isConfirmedOffer(o) || o.confidence === 'reczna') return o;
+  const s = shopSearchLink({ link: o.link, sourceOrMarket, query });
+  return { ...o, confidence: 'niezweryfikowana', aiLink: o.link || undefined, link: s.url, searchLinkShop: s.shopName };
 }

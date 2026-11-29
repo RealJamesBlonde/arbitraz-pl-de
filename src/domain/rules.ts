@@ -165,8 +165,10 @@ export function buildCombinations(
   const hasDiscount = product.discountValue > 0;
   for (const purchase of purchases) {
     if (purchase.rejected || purchase.unitPrice === null || !(purchase.unitPrice > 0)) continue;
+    if (!includeOffer(purchase, settings)) continue;
     for (const sale of sales) {
       if (sale.rejected) continue;
+      if (!includeOffer(sale, settings)) continue;
       if (!product.markets.includes(sale.market)) continue;
       if (!marketAvailability(sale.market, profile).available) continue;
       const comp = sale.competitorPriceEur;
@@ -205,6 +207,33 @@ export function buildCombinations(
     return b.withoutDiscount.profitBeforeTax - a.withoutDiscount.profitBeforeTax;
   });
   return combos;
+}
+
+/**
+ * Ceny „niezweryfikowane” domyślnie NIE trafiają do tabeli wyników – dopiero gdy użytkownik
+ * wpisze lub potwierdzi cenę (status zmienia się na „wpisana ręcznie”) albo włączy ich pokazywanie.
+ */
+export function includeOffer(o: { confidence: string }, settings: CalcSettings): boolean {
+  return o.confidence !== 'niezweryfikowana' || settings.includeUnverified === true;
+}
+
+/** Liczba nieodrzuconych ofert z ceną, które czekają na potwierdzenie ceny. */
+export function countUnverified(purchases: PurchaseOffer[], sales: SaleOffer[]): number {
+  return (
+    purchases.filter((o) => !o.rejected && o.confidence === 'niezweryfikowana' && (o.unitPrice ?? 0) > 0).length +
+    sales.filter((o) => !o.rejected && o.confidence === 'niezweryfikowana' && (o.competitorPriceEur ?? 0) > 0).length
+  );
+}
+
+/** „Potwierdzam cenę”: człowiek zatwierdza cenę podpowiedzianą przez AI. */
+export function confirmPrice<T extends PurchaseOffer | SaleOffer>(o: T, now: Date = new Date()): T {
+  return {
+    ...o,
+    confidence: 'reczna',
+    enteredAt: now.toISOString(),
+    verifyNote: 'cena potwierdzona ręcznie',
+    fromCache: false,
+  };
 }
 
 export function marginColor(marginPct: number, s: CalcSettings): 'green' | 'yellow' | 'red' {

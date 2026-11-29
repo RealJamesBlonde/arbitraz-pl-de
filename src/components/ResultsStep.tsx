@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { dutyWarning, type CalcResult } from '../calc/calculator';
 import { defaultFees, KNOWLEDGE_DATE } from '../domain/defaults';
-import { ageLabel, buildCombinations, isNonEuSource, marginColor, productFlags, type Combination } from '../domain/rules';
+import { ageLabel, buildCombinations, countUnverified, isNonEuSource, marginColor, productFlags, type Combination } from '../domain/rules';
 import { CONFIDENCE_LABEL, MARKETS, SOURCES, type CalcSettings, type ProductForm, type PurchaseOffer, type SaleOffer, type SellerProfile } from '../domain/types';
 import { eur, pct, zl } from '../format';
 import { Card, Field, Note, Num, Toggle } from './ui';
@@ -30,6 +30,10 @@ export function ResultsStep(props: {
     [props.purchases, props.sales, product, profile, settings],
   );
   const [open, setOpen] = useState<string | null>(null);
+  const pendingCount = countUnverified(
+    props.purchases,
+    props.sales.filter((x) => product.markets.includes(x.market)),
+  );
   const flags = productFlags(product, profile);
   const anyNonEu = props.purchases.some((p) => !p.rejected && isNonEuSource(p.source));
   const dutyWarn = anyNonEu ? dutyWarning() : null;
@@ -46,7 +50,21 @@ export function ResultsStep(props: {
       />
 
       <Card title="Wyniki: kup tu → sprzedaj tam">
-        {combos.length === 0 && <Note tone="warn">Brak kombinacji do policzenia – uzupełnij ceny w kroku „Oferty”.</Note>}
+        {pendingCount > 0 && (
+          <Note tone="warn">
+            {settings.includeUnverified
+              ? `W tabeli są też ceny niezweryfikowane (${pendingCount}) – oznaczone ⚠️ i na końcu listy.`
+              : `${pendingCount} ${pendingCount === 1 ? 'oferta z ceną niezweryfikowaną czeka' : 'ofert(y) z cenami niezweryfikowanymi czeka'} na potwierdzenie – nie ma ich w tabeli. Sprawdź cenę w sklepie i kliknij „Potwierdzam cenę” w kroku „Oferty” albo wpisz cenę.`}
+            <div>
+              <Toggle
+                checked={settings.includeUnverified === true}
+                onChange={(v) => props.onSettings({ ...settings, includeUnverified: v })}
+                label="Pokaż też kombinacje z cenami niezweryfikowanymi"
+              />
+            </div>
+          </Note>
+        )}
+        {combos.length === 0 && <Note tone="warn">Brak kombinacji do policzenia – uzupełnij lub potwierdź ceny w kroku „Oferty”.</Note>}
         {combos.length > 0 && (
           <div className="table-wrap">
             <table className="results">
@@ -204,12 +222,12 @@ function ComboDetails({ c }: { c: Combination }) {
       <div className="links">
         {c.purchase.link && (
           <a href={c.purchase.link} target="_blank" rel="noreferrer noopener">
-            Oferta zakupu ↗
+            {c.purchase.searchLinkShop ? `Szukaj w ${c.purchase.searchLinkShop} ↗ (sprawdź cenę ręcznie)` : 'Oferta zakupu ↗'}
           </a>
         )}
         {c.sale.link && (
           <a href={c.sale.link} target="_blank" rel="noreferrer noopener">
-            Konkurencja ↗
+            {c.sale.searchLinkShop ? `Szukaj w ${c.sale.searchLinkShop} ↗ (sprawdź cenę ręcznie)` : 'Konkurencja ↗'}
           </a>
         )}
       </div>

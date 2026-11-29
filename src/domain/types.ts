@@ -65,6 +65,8 @@ export interface CalcSettings {
   undercutPct: number;
   greenFromPct: number;
   yellowFromPct: number;
+  /** Pokazuj w tabeli wyników także kombinacje z cenami niezweryfikowanymi (domyślnie nie). */
+  includeUnverified?: boolean;
 }
 
 export interface ProductForm {
@@ -111,6 +113,10 @@ export interface PurchaseOffer {
   urlCheckNote?: string;
   /** Oferta zaproponowana przez AI. */
   fromAi?: boolean;
+  /** Niepotwierdzony adres oferty podany przez model (zastąpiony linkiem do wyszukiwania). */
+  aiLink?: string;
+  /** Gdy ustawione: `link` to wyszukiwanie w tym sklepie, nie adres oferty – „sprawdź cenę ręcznie”. */
+  searchLinkShop?: string;
 }
 
 export interface SaleOffer {
@@ -141,6 +147,8 @@ export interface SaleOffer {
   verifyNote?: string;
   urlCheckNote?: string;
   fromAi?: boolean;
+  aiLink?: string;
+  searchLinkShop?: string;
 }
 
 export const CONFIDENCE_LABEL: Record<Confidence, string> = {
